@@ -39,7 +39,7 @@ Then `python build.py`.
 - Legacy zips have a top-level `<id>/` folder; extension zips are flat. The root `LICENSE` is added to the zip.
 - Extension `[build] paths_exclude_pattern` is honored (simple matching: names, folders, globs).
 - Blender tests run in a temporary settings folder (`BLENDER_USER_*`), one fresh Blender per test file, against the installed built zip, never your own add-ons. Nothing lands in `dist/` unless everything passes.
-- Never use `--factory-startup` in these runs: it hides the add-on's own install.
+- Every Blender invocation passes `--factory-startup` (plus `--python-exit-code 1` for test runs) and temporary `BLENDER_USER_*` folders, so your own startup file, preferences and installed add-ons are never loaded or modified. The test runner enables the add-on explicitly from its isolated install folder.
 
 ### Blender tests
 
@@ -54,7 +54,7 @@ A file in `tests/blender/` (not starting with `_`) is a script that runs inside 
 3. `preferences.py` has `auto_check_update` and `updater_interval_months/days/hours/minutes` properties, and its `draw()` calls `addon_updater_ops.update_settings_ui(self, context)`. The preferences `bl_idname` must be `__package__`.
 4. Releases: name the release exactly like the tag (`v1.0.1`) and attach the zip from `dist/`. The updater downloads the attached zip.
 
-The updater needs the legacy layout (`bl_info`, add-on installed under `scripts/addons`), so `sync_kit.py` refuses it for extensions.
+The updater needs the legacy layout (`bl_info`, add-on installed under `scripts/addons`), so `sync_kit.py` refuses it for extensions. Its state (`*_updater_status.json`), backup, and download/staging folders live in `<CONFIG>/<addon>_updater/` via `bpy.utils.user_resource("CONFIG")`, outside the add-on package. Updates are staged and swapped atomically, network requests have explicit timeouts and size caps, and worker threads deliver callbacks only through a main-thread `bpy.app.timers` timer (cleaned up on unregister).
 
 **Optional: extension format.** `build.py` also builds extensions (`blender_manifest.toml`), and `--repo` writes `dist/repo/` (zip plus `index.json`), which is plain static files that can be hosted anywhere. Extensions get Blender's own update mechanism instead of the vendored updater. Not used by any of my add-ons so far.
 
@@ -68,9 +68,9 @@ The updater needs the legacy layout (`bl_info`, add-on installed under `scripts/
 
 Edit the kit, run `python tests/test_kit.py`, then `sync_kit.py` in each repo. Synced files start with a "Shared kit file" header. `sync_kit.py` never overwrites a file you edited by hand (or one that existed before) without `--force`, and `--check` exits 1 when anything differs, so it can run in CI.
 
-## Not yet verified against a real Blender
+## Verified against real Blender
 
-The extension commands in `build.py` (`extension install-file -r user_default`, `extension server-generate --repo-dir`) and enabling `bl_ext.user_default.<id>` inside an isolated config are written from documentation, not run. The kit's tests use a fake Blender. If the first extension build fails there, it fails loudly with Blender's output; fix it once here.
+`build.py` runs Blender only with `--factory-startup` (and `--background` for headless tests and extension CLI commands), temporary `BLENDER_USER_*` folders, explicit per-test timeouts, and process-group cleanup on timeout. Legacy and extension install/enable (`bl_ext.user_default.<id>`), `extension install-file -r user_default`, and `extension server-generate --repo-dir` have been verified against Blender 5.3 with an isolated profile. The kit's own unit tests (`tests/test_kit.py`, `tests/test_updater.py`, `tests/test_harness.py`) run without real Blender using fakes and mock HTTP only (`python -m unittest discover -s tests`).
 
 ## Licenses
 

@@ -73,7 +73,7 @@ def plan(addon_dir_name, extras):
         updater = KIT / "runtime" / "updater"
 
         for path in sorted(updater.rglob("*")):
-            if path.is_file() and "__pycache__" not in path.parts:
+            if path.is_file() and not path.is_symlink() and "__pycache__" not in path.parts:
                 pairs.append((path, f"{base}/{path.relative_to(updater).as_posix()}"))
 
     return pairs
