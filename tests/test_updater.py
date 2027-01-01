@@ -543,6 +543,59 @@ class AsyncAndOpsTests(UpdaterTestBase):
         import importlib
         return importlib.import_module(f"{self.pkg_name}.addon_updater_ops")
 
+    def test_register_overwrite_patterns_include_blend_and_license(self):
+        ops = self._load_ops()
+        self.addCleanup(ops.unregister)
+        ops.register({"version": (1, 0, 0)})
+
+        patterns = self.updater.overwrite_patterns
+        self.assertIn("*.blend", patterns)
+        self.assertIn("LICENSE", patterns)
+
+        # Verify those patterns actually overwrite existing non-.py files.
+        merger = self.tmp / "blend_license_src"
+        merger.mkdir()
+        (merger / "__init__.py").write_text("# v2 init\n")
+        (merger / "assets.blend").write_bytes(b"new-blend")
+        (merger / "LICENSE").write_text("new-license")
+        (self.addon_root / "assets.blend").write_bytes(b"old-blend")
+        (self.addon_root / "LICENSE").write_text("old-license")
+
+        self.updater.overwrite_patterns = patterns
+        rc = self.updater.deep_merge_directory(
+            str(self.addon_root), str(merger), clean=False)
+        self.assertEqual(rc, 0, self.updater.error_msg)
+        self.assertEqual((self.addon_root / "assets.blend").read_bytes(), b"new-blend")
+        self.assertEqual((self.addon_root / "LICENSE").read_text(), "new-license")
+
+    def test_select_link_function_matches_addon_prefixed_zip_asset(self):
+        ops = self._load_ops()
+        tag = {
+            "zipball_url": "https://example.invalid/source.zip",
+            "assets": [
+                {"name": "other_addon-1.2.3.zip",
+                 "browser_download_url": "https://example.invalid/other.zip"},
+                {"name": "checksums.txt",
+                 "browser_download_url": "https://example.invalid/checksums.txt"},
+                {"name": "demo-1.2.3.zip",
+                 "browser_download_url": "https://example.invalid/demo.zip"},
+            ],
+        }
+        self.assertEqual(ops.select_link_function(None, tag),
+                         "https://example.invalid/demo.zip")
+
+        # Falls back to zipball_url when no matching asset is attached.
+        fallback_tag = {
+            "zipball_url": "https://example.invalid/source.zip",
+            "assets": [tag["assets"][0], {"name": "demo.zip",
+                       "browser_download_url": "https://example.invalid/plain.zip"}],
+        }
+        self.assertEqual(ops.select_link_function(None, fallback_tag),
+                         "https://example.invalid/source.zip")
+        self.assertEqual(
+            ops.select_link_function(None, {"zipball_url": tag["zipball_url"]}),
+            tag["zipball_url"])
+
     def test_worker_never_calls_callback_or_touches_bpy_main_only_data(self):
         bpy_data_access_threads = []
         updater_obj = self.updater
